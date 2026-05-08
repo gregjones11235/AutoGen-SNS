@@ -1,0 +1,82 @@
+# scheduler-config.yaml 的内容通过 ConfigMap 挂载进 Pod，
+# 因为 kube-scheduler 二进制只接受文件路径不接受 inline 配置。
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workload-scheduler-config
+  namespace: socialai
+data:
+  scheduler-config.yaml: |
+    apiVersion: kubescheduler.config.k8s.io/v1
+    kind: KubeSchedulerConfiguration
+    leaderElection:
+      leaderElect: true
+      resourceName: workload-scheduler
+      resourceNamespace: socialai
+    profiles:
+      - schedulerName: workload-scheduler
+        plugins:
+          score:
+            enabled:
+              - name: WorkloadAware
+                weight: 5
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workload-scheduler
+  namespace: socialai
+  labels:
+    app: workload-scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: workload-scheduler
+  template:
+    metadata:
+      labels:
+        app: workload-scheduler
+    spec:
+      serviceAccountName: workload-scheduler
+      # scheduler 自己不能依赖自己来调度——
+      # 用默认 scheduler 把它放上节点。
+      schedulerName: default-scheduler
+      containers:
+        - name: scheduler
+          image: workload-scheduler:latest
+          imagePullPolicy: Never           # 本地 minikube 镜像
+          command:
+            - /workload-scheduler
+            - --config=/etc/kubernetes/scheduler/scheduler-config.yaml
+            - --v=4                        # 打到 V(4) 能看到 plugin 打分日志
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kubernetes/scheduler
+              readOnly: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 10259
+              scheme: HTTPS
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 10259
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: workload-scheduler-config

@@ -1,0 +1,76 @@
+# 实验性的"视频处理"Deployment——
+# 仅用于演示自定义 scheduler 的 WorkloadAware Score plugin 的差异化调度。
+#
+# 注意：这里复用同一个 socialai-backend 镜像，因为重点是验证调度行为，
+# 不是真的拆出独立的视频处理服务。如果未来要做真实的视频/转码服务，
+# 应该是单独的 service + handler，handler 里区分文件类型把任务路由过来。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: socialai-video
+  namespace: socialai
+  labels:
+    app: socialai-video
+    workload-type: video         # video 类工作负载：理论上吃内存（ffmpeg 转码等）
+spec:
+  replicas: 3                    # 故意比 api 多，方便观察分布
+  selector:
+    matchLabels:
+      app: socialai-video
+  template:
+    metadata:
+      labels:
+        app: socialai-video
+        workload-type: video     # ← 自定义 scheduler 读这个，会偏向 high-mem 节点
+    spec:
+      schedulerName: workload-scheduler
+      containers:
+        - name: socialai-video
+          # 复用 backend 本地镜像。调度行为与镜像无关，只看 label。
+          image: socialai-backend:latest
+          imagePullPolicy: Never           # 用 minikube 本地镜像
+          ports:
+            - containerPort: 8081
+          env:
+            - name: ES_URL
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_URL
+            - name: ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_USERNAME
+            - name: ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_PASSWORD
+            - name: GCS_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: GCS_BUCKET
+          # video 类负载用更高的内存上限——
+          # 通过 NodeResourcesFit 这个内置 Score plugin 也会偏向资源充足的节点，
+          # 跟我们的 WorkloadAware（看 label）是叠加关系。
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 10

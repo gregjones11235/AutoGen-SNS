@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: socialai-backend-svc
+  namespace: socialai
+spec:
+  selector:
+    app: socialai-backend       # 匹配 Deployment 的 Pod label
+  ports:
+    - protocol: TCP
+      port: 80                  # Service 对外端口
+      targetPort: 8081          # 转发到 Pod 的 8081
+  type: LoadBalancer            # GKE 上会自动创建 GCP LB
+                                # minikube 用：minikube tunnel 访问

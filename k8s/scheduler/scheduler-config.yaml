@@ -1,0 +1,22 @@
+apiVersion: kubescheduler.config.k8s.io/v1
+kind: KubeSchedulerConfiguration
+
+# leader election：scheduler 和 controller 一样，多副本时只允许 leader 跑调度循环。
+# Lease 资源会建在下面 resourceNamespace 指定的 namespace 中。
+leaderElection:
+  leaderElect: true
+  resourceName: workload-scheduler
+  resourceNamespace: socialai
+
+profiles:
+  # 一个 profile 对应一个 schedulerName。pod 通过 spec.schedulerName 走到这里。
+  # 集群里默认 scheduler（schedulerName: default-scheduler）继续运行，互不影响。
+  - schedulerName: workload-scheduler
+    plugins:
+      score:
+        enabled:
+          - name: WorkloadAware
+            weight: 5    # 在所有 Score plugin 中的权重；默认 plugin 权重多为 1
+        # 注意：这里只是"追加"我们的 plugin。
+        # NodeResourcesFit / ImageLocality 等默认 Score plugin 仍然启用——
+        # 它们保证基础的资源/镜像本地性合理，我们的 plugin 只叠加业务偏好。

@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: socialai-backend
+  namespace: socialai
+  labels:
+    app: socialai-backend
+    workload-type: api           # api 类工作负载：处理普通 HTTP 请求
+spec:
+  replicas: 2                    # 对应 app.yaml 的 min_num_instances: 2
+  selector:
+    matchLabels:
+      app: socialai-backend
+  # 滚动更新策略：保证更新时始终有实例可用
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1                # 最多多出1个新Pod
+      maxUnavailable: 0          # 更新期间不允许Pod不可用
+  template:
+    metadata:
+      labels:
+        app: socialai-backend
+        workload-type: api       # ← 自定义 scheduler 的 WorkloadAware plugin 读这个
+    spec:
+      # 走自定义 scheduler。没写这一行的 pod 仍然由 default-scheduler 处理。
+      schedulerName: workload-scheduler
+      containers:
+        - name: socialai-backend
+          image: socialai-backend:latest
+          imagePullPolicy: Never           # 用 minikube 本地镜像
+          ports:
+            - containerPort: 8081
+
+          # ── 从 Secret 注入敏感环境变量 ──────────────────
+          env:
+            - name: ES_URL
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_URL
+            - name: ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_USERNAME
+            - name: ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_PASSWORD
+            - name: GCS_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: GCS_BUCKET
+
+          # ── 资源限制：防止单Pod吃满节点资源 ────────────
+          resources:
+            requests:
+              cpu: "100m"        # 0.1 核，调度时的最低保证
+              memory: "128Mi"
+            limits:
+              cpu: "500m"        # 0.5 核上限
+              memory: "256Mi"
+
+          # ── 健康检查 ─────────────────────────────────────
+          # livenessProbe：失败则重启容器
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 10   # 容器启动后等10s再开始检查
+            periodSeconds: 15
+            failureThreshold: 3
+
+          # readinessProbe：失败则从Service摘流量
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+      # GCS 访问：在 GKE 上推荐用 Workload Identity 而非 key 文件
+      # 本地 minikube 测试时，可挂载 service account json：
+      # volumes:
+      #   - name: gcs-key
+      #     secret:
+      #       secretName: gcs-sa-key
+      # volumeMounts:
+      #   - name: gcs-key
+      #     mountPath: /var/secrets/google
+      # env:
+      #   - name: GOOGLE_APPLICATION_CREDENTIALS
+      #     value: /var/secrets/google/key.json

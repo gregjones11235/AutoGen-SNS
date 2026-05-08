@@ -1,0 +1,69 @@
+# Scheduler 需要的 RBAC。
+# 复用 K8s 内置的两个 ClusterRole，避免自己枚举大量 verb：
+#   - system:kube-scheduler         真正调度循环用到的 watch/list/bind 等权限
+#   - system:volume-scheduler       PV/PVC 相关的调度（StorageClass、CSI 等）
+# 然后单独给一份 leader-election 用的 Lease 写权限。
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workload-scheduler
+  namespace: socialai
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: workload-scheduler-as-kube-scheduler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:kube-scheduler
+subjects:
+  - kind: ServiceAccount
+    name: workload-scheduler
+    namespace: socialai
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: workload-scheduler-as-volume-scheduler
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:volume-scheduler
+subjects:
+  - kind: ServiceAccount
+    name: workload-scheduler
+    namespace: socialai
+---
+# leader election 在 socialai namespace 下创建/更新 Lease 资源
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workload-scheduler-leader
+  namespace: socialai
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workload-scheduler-leader
+  namespace: socialai
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workload-scheduler-leader
+subjects:
+  - kind: ServiceAccount
+    name: workload-scheduler
+    namespace: socialai
+---
+# scheduler 需要读自己的 KubeSchedulerConfiguration（从 ConfigMap 挂载）
+# 这条 RoleBinding 实际上不是必需的——ConfigMap 是通过 volume 挂载的，
+# 不走 API。但这里保留位置，方便以后扩展（比如 watch ConfigMap 热更新）。

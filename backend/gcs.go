@@ -1,0 +1,75 @@
+package backend
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"socialai/constants"
+
+	"cloud.google.com/go/storage"
+)
+
+var (
+	GCSBackend *GoogleCloudStorageBackend
+)
+
+type GoogleCloudStorageBackend struct {
+	client *storage.Client
+	bucket string
+}
+
+func InitGCSBackend() {
+	client, err := storage.NewClient(context.Background())
+	if err != nil {
+		panic(err)
+	}
+
+	GCSBackend = &GoogleCloudStorageBackend{
+		client: client,
+		bucket: constants.GCS_BUCKET,
+	}
+}
+
+func (backend *GoogleCloudStorageBackend) SaveToGCS(r io.Reader, objectName string) (string, error) {
+	//upload
+	ctx := context.Background()
+	object := backend.client.Bucket(backend.bucket).Object(objectName)
+	wc := object.NewWriter(ctx)
+	if _, err := io.Copy(wc, r); err != nil {
+		return "", err
+	}
+
+	if err := wc.Close(); err != nil {
+		return "", err
+	}
+
+	// access control list
+	if err := object.ACL().Set(ctx, storage.AllUsers, storage.RoleReader); err != nil {
+		return "", err
+	}
+
+	// url
+	attrs, err := object.Attrs(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	fmt.Printf("File is saved to GCS: %s\n", attrs.MediaLink)
+	return attrs.MediaLink, nil
+
+}
+
+func (backend *GoogleCloudStorageBackend) DeleteFromGCS(objectName string) error {
+    ctx := context.Background()
+    object := backend.client.Bucket(backend.bucket).Object(objectName)
+    if err := object.Delete(ctx); err != nil {
+        if err == storage.ErrObjectNotExist {
+            // 文件已不存在，视为删除成功，不向上层返回错误
+            fmt.Printf("File already deleted from GCS: %s\n", objectName)
+            return nil
+        }
+        return err
+    }
+    fmt.Printf("File is deleted from GCS: %s\n", objectName)
+    return nil
+}

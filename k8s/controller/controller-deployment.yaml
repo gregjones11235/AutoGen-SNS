@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postcleanup-controller
+  namespace: socialai
+  labels:
+    app: postcleanup-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postcleanup-controller
+  template:
+    metadata:
+      labels:
+        app: postcleanup-controller
+    spec:
+      serviceAccountName: postcleanup-controller
+      containers:
+        - name: controller
+          image: postcleanup-controller:latest
+          imagePullPolicy: Never        # 本地 minikube 镜像
+          env:
+            - name: ES_URL
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_URL
+            - name: ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_USERNAME
+            - name: ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: ES_PASSWORD
+            - name: GCS_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: socialai-secret
+                  key: GCS_BUCKET
+            - name: WATCH_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8082
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8082
+            initialDelaySeconds: 5
+            periodSeconds: 10

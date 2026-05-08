@@ -1,0 +1,20 @@
+runtime: go
+env: flex
+network:
+  name: default
+  subnetwork_name: default
+automatic_scaling:
+  # min_num_instances: 1
+  # max_num_instances: 2
+  min_num_instances: 2
+  max_num_instances: 10
+runtime_config:
+  operating_system: "ubuntu22"
+  runtime_version: "1.25"
+
+# ← 新增：GAE 环境变量，对应 constants.go 里的 getEnv() 读取
+env_variables:
+  ES_URL: "http://10.142.0.3:9200"
+  ES_USERNAME: "qwer"
+  ES_PASSWORD: "123ABc11qq"
+  GCS_BUCKET: "socialai_202604"
