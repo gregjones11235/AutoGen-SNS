@@ -3,3 +3,20 @@ experiments/
 secret.yaml
 check_consistency.py
 minikube-linux-amd64
+
+# GCP service account credentials (project-id-NNNNNN-<hash>.json pattern)
+socialai*-*.json
+*-service-account*.json
+*service_account*.json
+*credentials*.json
+gcp-key*.json
+gcloud-key*.json
+
+# Generic secrets
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
