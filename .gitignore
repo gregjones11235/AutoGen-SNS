@@ -2,3 +2,4 @@ constants/
 experiments/
 secret.yaml
 check_consistency.py
+minikube-linux-amd64
